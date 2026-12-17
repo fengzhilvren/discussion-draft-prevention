@@ -374,7 +374,7 @@ def main(argv=None):
         warnings.append("no research-record field recognised; inspect `other` before drafting")
     unknown_n = sum(1 for it in outline if it["status"] == "unknown")
     if unknown_n:
-        warnings.append("%d outline item(s) have missing/unrecognised status; treat as to_verify and record uncertainty" % unknown_n)
+        warnings.append("%d outline item(s) have missing/unrecognised status; do not treat as confirmed or automatically add a new doubt" % unknown_n)
 
     req = parse_requirements(req_lines)
     if not req_lines:
