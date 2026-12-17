@@ -18,13 +18,13 @@
 
 **入口 `SKILL.md`**（七步流程）：
 
-1. 读输入（`read_case.py` 输出 digest：提纲条目及检测到的来源状态、研究记录要点、字数/语种要求、锁定项、warnings）
-2. 抄事实清单（编号 F1…Fn，每条带来源字段/原文短引）
-3. 逐条给提纲定状态（已确认 / 待核实 / 未来建议 / 状态缺失按待核实）
-4. 按六块结构写正文
+1. 读输入（`read_case.py` 输出 digest：提纲条目及来源状态、研究记录要点、字数/语种要求、锁定项、warnings；嵌套包装层也可定位）
+2. 建覆盖台账（研究事实 F1…Fn、提纲 O1…On、锁定文本 L1…Ln；每条记录来源、正文对应句或未采用原因）
+3. 逐条给提纲定状态（已确认 / 待核实 / 未来建议；缺失或未知按待核实并记 uncertainty）
+4. 按覆盖清单写正文（材料没有的块不硬凑；锁定文本逐字保留）
 5. 防御性表达三问（来源有没有？是报告的边界还是泛泛担心？力度与设计匹配吗？）
-6. 跑 `check_draft.py`（字数区间、禁用防御表达、记录数字是否遗漏、阴性结果、限制、待核实是否被写成缺陷）
-7. 交付正文 + `result.json`
+6. 跑 `check_draft.py`（字数区间、无来源防御表达、数字及符号、逐条阴性结果、真实限制、待核实项、锁定文本覆盖）
+7. 交付正文 + `result.json`（可选用同一脚本加 `--result` 校验字段、evidence span 与正文一致性）
 
 **判断规则（核心）**：
 
@@ -36,10 +36,10 @@
 
 **脚本**：
 
-- `scripts/read_case.py`：键名启发式定位（中文或英文、嵌套或扁平均可），输出 `digest.json`（outline 条目 + 状态分类、facts、requirements 解析出的字数区间与语种、locked、other、warnings）；只用标准库。
-- `scripts/check_draft.py`：回读检查，报字数是否在区间、命中的禁用防御表达及上下文、记录里的数字有没有丢、阴性结果与限制词是否出现、待核实条目是否被写成缺陷。只提示，不回写。
+- `scripts/read_case.py`：递归定位语义字段（中文或英文、扁平或嵌套），固定选择一个主输入而不混并多案；输出 `digest.json`（outline 条目 + 状态分类、facts、requirements 解析出的字数区间/单位/语种、locked、other、warnings、fatal_errors）。区分 `not confirmed/not_verified/unsupported` 与已确认，状态字段优先于 source 字段。
+- `scripts/check_draft.py`：按记录条目和正文句子做回读提示，报字数、无来源防御表达、数字及正负号/百分号、逐条阴性结果、真实限制、待核实项和锁定文本覆盖；可将 `--result` 指向 result.json 做可选契约校验。来源支持的限制与锁定文本标为保留核对，**不要求为消警告而删除**。
 
-**参考与示例**：`references/source-status-mapping.md`（状态→句式对照）、`references/defensive-patterns.md`（默认不写 / 必须写清单）、`references/discussion-anatomy.md`（六块结构、体裁、字数）、`references/output-contract.md`（字段与示例）；`examples/example-1.md`（合成样例完整链路）、`examples/example-2.md`（三种反例与修正）。
+**参考与示例**：`references/source-status-mapping.md`（状态→句式对照）、`references/defensive-patterns.md`（默认不写 / 必须写清单）、`references/discussion-anatomy.md`（覆盖清单、体裁、字数）、`references/output-contract.md`（字段与示例）；`examples/example-1.md`（合成样例完整链路）、`examples/example-2.md`（三种反例与修正）、`examples/example-3.md`（真实限制、待核实与锁定文本并存的边界样例）。
 
 **调用与复用**：换案例只换 `--input`；`python /skills/weekly-skill/scripts/read_case.py --input /input --out /app/work/digest.json` 起步，`python /skills/weekly-skill/scripts/check_draft.py --draft /app/work/draft.txt --digest /app/work/digest.json` 收尾；字数可 `--min-chars/--max-chars` 手动覆盖。字段结构在 `digest.json` 里留档，下一案照用。
 
@@ -49,13 +49,15 @@
 
 | 验证 | 做法 | 结果 |
 |---|---|---|
-| 键名定位与状态识别 | 一份中文键名输入（案例编号 / 研究记录 / 提纲 / 要求）与一份英文键名输入（case_id / research_record / outline / requirements）分别跑 `read_case.py` | 中文：case_id=S01、提纲 6 条（confirmed 2 / to_verify 3 / recommendation 1 / unknown 0）、facts 4 条、字数 150–250、语种 zh；英文：case_id=S02、提纲 5 条（2 / 2 / 1 / 0）、字数 120–180 words、语种 en（英文 `status: to_verify` 首轮误判为 unknown，已修 bug 后复测通过） |
-| 反例检错 | 把三种错误写进一份反例正文（把待核实写成缺陷 + 「值得注意/样本量偏小/受限于时间/仍需谨慎解读」+ 阴性写成趋势、漏数字）跑 `check_draft.py` | `banned_hits` 命中 8 处（不能排除、其他因素、尚不能、仍需谨慎、谨慎解读、样本量偏小、受限于时间、值得注意的是）并给出上下文；`defect_words_found` 命中「局限」「未测量」「本研究未」；`missing_numbers` 报 6 个数字未出现在正文；字数 96 判 `in_range=false` |
-| 正例通过 | 用 `examples/example-1.md` 的正文跑 `check_draft.py`（配同一 digest） | `banned_hits=[]`；`missing_numbers=[]`（120、12、3.1、1.2、5.0 等均命中）；`negative_result.ok=true`；限制词「单中心」「随访」都在正文；`defect_words_found=[]`；`count_for_range=168`，`in_range=true` |
+| 中英文基线输入 | 中文键名输入（案例编号 / 研究记录 / 提纲 / 要求）与英文键名输入（case_id / research_record / outline / requirements）分别跑 `read_case.py` | 中文：case_id=S01、提纲 6 条（confirmed 2 / to_verify 3 / recommendation 1）、facts 4 条、150–250 字、语种 zh；英文：case_id=S02、提纲 5 条（2 / 2 / 1）、120–180 words、语种 en |
+| 嵌套、状态与锁定 | 用 `payload` 包装输入；提纲为单条对象，`source` 在 `status` 前，状态为 `not confirmed`；另测 `not_verified`、英文 `80 to 160 words`、结构化 `min_words/max_words` 和锁定文本 | case_id=N01、单条提纲完整识别为 to_verify，未被拆成两条；区间 80–160 与单位正确；锁定项被识别；目录回退和不存在/损坏输入均实测（后者非零退出并写 fatal_errors） |
+| 正确边界稿 | 正文同时包含真实限制「样本量有限」、两条阴性结果、待核实问题、锁定文本与全部数字，跑 `check_draft.py` | 数字无缺失；两条阴性结果逐条匹配；限制、待核实、锁定文本均覆盖；未把真实限制误报成待核实缺陷；「样本量有限」标为 source_supported |
+| 坏稿检错 | 把 `-5` 改成 `+5`，用无关否定句冒充阴性结果，把待核实写成「本研究未测量……主要缺陷」，并遗漏锁定文本 | 报出 `-5` 缺失；至少一条阴性结果未覆盖；命中缺陷句及其与提纲的共享词；锁定文本缺失被标出 |
+| 输出契约 | 对同一正文生成合规 `result.json`，用 `check_draft.py --result` 校验 | case_id、正文逐字一致、status、uncertainties、evidence 字段和 span 均通过 |
 
 **已知限制与失败情形**（如实列出）：
 
 - 状态识别依赖键名或行内标记（如「（待核实）」）；若提纲用非常规字段名表达来源，会落到 `unknown` 并按待核实处理（偏保守），同时记 warning。
-- `check_draft.py` 只做字面检查：语义等价改写（「下降 3.1 分」→「分数降低约 3 分」）识别不了；禁用短语表会误报记录里**确实写了**的那一条（所以脚本只提示，需要回事实清单核对，不是自动删除指令）。
-- 字数统计按「汉字 + 英文词」，与某些平台的「字数」定义可能差几个字；区间很窄时会偏保守。
+- `check_draft.py` 是字面与词汇重叠启发式，不是语义真值证明：语义等价改写（「下降 3.1 分」→「分数降低约 3 分」）识别不了，覆盖标记仍需回原文核对；命中提示词不等于必须删除，来源支持的真实限制和锁定文本优先保留。
+- 字数按单位选择中文「汉字 + 英文词」或英文词数；不同平台对数字、标点与英文词的计数口径可能略有差异，区间很窄时需人工复核。
 - 未在隐藏三案上运行过，也没有 A/B 量化对照数据；以上只写实际跑过的本机合成样例结果。
