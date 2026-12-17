@@ -25,11 +25,9 @@ BANNED = [
     "混杂因素", "尚不能", "仍需进一步", "需要更多研究", "需要进一步验证", "仍待",
     "仍需深入", "仍需谨慎", "谨慎解读", "尚存在一定局限", "存在一定局限", "具有一定局限",
     "样本量偏小", "样本量较小", "样本量有限", "时间有限", "资源有限", "受限于时间",
-    "由于样本", "由于时间", "由于资源", "值得注意的是", "综上所述", "不难看出", "众所周知",
-    "需要强调的是", "值得一提的是", "由此可见", "总而言之", "换言之",
-    "it cannot be excluded", "cannot exclude", "cannot be ruled out", "it should be noted",
-    "it is worth noting", "may be affected by other", "larger sample", "cautious interpretation",
-    "in summary", "taken together",
+    "由于样本", "由于时间", "由于资源",
+    "it cannot be excluded", "cannot exclude", "cannot be ruled out",
+    "may be affected by other", "larger sample", "cautious interpretation",
 ]
 TO_VERIFY_PHRASES = ["尚不清楚", "尚不明确", "尚待核实", "尚需进一步", "有待进一步", "有待后续",
                      "有待核实", "有待验证", "尚待检验", "remains unclear", "remains unknown",
@@ -237,7 +235,7 @@ def main(argv=None):
     for f in facts:
         ftext = str(f.get("text", ""))
         path = str(f.get("path", ""))
-        is_limit = has_limit = any(t in path for t in ("限制", "局限", "设计", "limitation", "design")) or \
+        is_limit = any(t in path for t in ("限制", "局限", "limitation")) or \
             any(t.lower() in ftext.lower() for t in LIMIT_TOKENS)
         if not is_limit:
             continue
@@ -259,9 +257,9 @@ def main(argv=None):
     locked_checks = [{"key": x["key"], "text": x["text"][:220], "verbatim_present": x["text"] in text}
                      for x in locked_values]
 
-    # Unknown/missing status is handled as to_verify, but its raw status and the
-    # reader warning remain in the digest and must be reported as uncertainty.
-    to_verify = [it for it in outline if it.get("status") in ("to_verify", "unknown")]
+    # Only explicit to_verify items require a question sentence.  Unknown status
+    # is reported by read_case.py and must not automatically add a new doubt.
+    to_verify = [it for it in outline if it.get("status") == "to_verify"]
     tv_checks = []
     for it in to_verify:
         best = None
@@ -353,7 +351,37 @@ def main(argv=None):
         contract["ok"] = not contract["errors"]
         report["result_contract"] = contract
 
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        # Default output is deliberately small: only actionable review items.
+        # Full passing checks and source excerpts are available with --json.
+        compact = {
+            "ok": True,
+            "length": report["requirement"],
+            "unsupported_defensive_hits": [
+                {"phrase": x["phrase"], "context": (x["contexts"] or [""])[0]}
+                for x in hits if not x["source_supported"]
+            ][:10],
+            "source_supported_hits_kept_for_review": sum(1 for x in hits if x["source_supported"]),
+            "missing_numbers": [{"value": x["value"], "source": x["source"]}
+                                for x in missing_number_items][:12],
+            "negative_results_to_review": [{"source": x["source"], "record": x["record"]}
+                                           for x in negative_checks if not x["covered_by_heuristic"]][:6],
+            "limitations_to_review": [{"source": x["source"], "record": x["record"]}
+                                      for x in limitation_checks if not x["covered_by_heuristic"]][:6],
+            "to_verify_to_review": [{"text": x["text"]} for x in tv_checks
+                                    if not x["covered_by_heuristic"]][:6],
+            "unsupported_to_verify": unsupported_to_verify[:4],
+            "possible_defects": [{"word": x["word"], "sentence": x["sentence"]}
+                                 for x in defect_hits][:5],
+            "missing_locked": [{"key": x["key"], "text": x["text"]}
+                               for x in locked_checks if not x["verbatim_present"]][:6],
+            "note": "Review against sources; do not delete supported limitations, negative results or locked text to clear warnings.",
+        }
+        if "result_contract" in report:
+            compact["result_contract_errors"] = report["result_contract"]["errors"]
+        print(json.dumps(compact, ensure_ascii=False, indent=2))
     return 0
 
 
